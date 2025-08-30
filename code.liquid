@@ -1,0 +1,289 @@
+{%- comment -%}
+  Find the first variant that has a compare_at_price (non-zero).
+  This is more reliable than only using selected_or_first_available_variant.
+{%- endcomment -%}
+
+{%- assign compare_price = '' -%}
+{%- for v in product.variants -%}
+  {%- if v.compare_at_price and v.compare_at_price > 0 -%}
+    {%- assign compare_price = v.compare_at_price -%}
+    {%- break -%}
+  {%- endif -%}
+{%- endfor -%}
+
+<style>
+  /* (unchanged styling from your original snippet) */
+  @media only screen and (min-width: 750px) { .js-recentPdpBlock{} }
+  @media only screen and (max-width: 576px) { .js-recentPdpBlock{} }
+
+  .recently-title h2 { border-bottom: 1px solid #d2d2d2; padding: 50px 0 20px; font-family: 'HelveticaNeueBold' !important; font-size: 42px; line-height: 46.2px; letter-spacing: -2px; text-align: left; text-transform: uppercase; color: #333; }
+  .c-product{ cursor: pointer; }
+  .c-product__img img { aspect-ratio: 1 / 1.6; height: 100%; width: 100%; object-fit: cover; }
+  .c-product p.c-productPrice { font-size: 12px; font-weight: 700; line-height: 13.2px; text-align: right; color: #333; letter-spacing: normal; margin: 0; }
+  .title_price { display: grid; justify-content: space-between; grid-template-columns: 54% 45%; gap: 1%; align-items: center; margin-top: 15px; }
+  .title_price { grid-template-columns: 54% 31% 14%;}
+  .price__badge-sale.cstm-bdg { color:#FFF;text-align:center;background: rgba(209, 0, 17, 1); font-size: 11px; line-height: 13.2px; letter-spacing: 0.4000000059604645px; border-radius: 5px; padding: 6px; min-width: 42px; }
+  h3.c-product__title { margin: 0; line-height: 14px; }
+  .c-product h3.c-product__title a { font-size: 14px; line-height: 14.8px; text-align: left; color: #333; text-decoration: none; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; font-family: 'HelveticaNeueLight' !important; min-height: 30px; }
+  a.c-product__url{ position: relative; }
+  .c-product__img{ position: relative; }
+  .sold-out-recent-viewed{ color: #000; font-weight: 600; font-family: 'HelveticaNeueMedium' !important; font-size: 8.5px; text-transform: uppercase; background: #fff; position: absolute; padding: 10px 20px; top: 50%; left: 50%; transform: translate(-50%, -50%); border-radius: 6px; }
+  .compare-price { text-decoration: line-through; color: #999; margin-right: 2px !important; }
+</style>
+
+<!-- Liquid injects PDP data -->
+<script>
+  window.recentPdpData = {
+    productTitle: {{ product.title | json }},
+    productImg: {{ product.featured_image | img_url: '500x' | json }},
+    productPrice: {{ product.selected_or_first_available_variant.price | money | json }},
+    productComparePrice: {% if compare_price != '' %}{{ compare_price | money | json }}{% else %}null{% endif %},
+    productUrl: {{ product.url | json }},
+    productAvailable: {{ product.available | json }},
+    productVariants: {{ product.variants | json }}   // 🔹 full variant array saved
+  };
+</script>
+
+
+
+<!-- Recently Viewed Section -->
+<div class="recently-title">
+  <h2 class="title inline-richtext h2 scroll-trigger animate--slide-in">Recently Viewed</h2>
+</div>
+<div class="js-recentPdpBlock carousel"></div>
+
+<script>
+  const NUMBER_OF_PRODUCTS = 4;
+
+  // --- Helpers ---
+  function priceToNumber(priceStr) {
+    if (priceStr === null || priceStr === undefined) return null;
+    const s = String(priceStr);
+    const cleaned = s.replace(/[^\d.]/g, '');
+    if (!cleaned) return null;
+    return parseFloat(cleaned);
+  }
+
+  function normalizeImageUrl(url) {
+    if (!url) return url;
+    if (url.indexOf('//') === 0) return 'https:' + url;
+    return url;
+  }
+
+  // Common storefront colors -> hex
+  const COLOR_MAP = {
+    'black':'#000000','white':'#ffffff','off white':'#f7f7f7','ivory':'#fffff0','cream':'#f3f0e6',
+    'navy':'#001f3f','blue':'#1e73be','sky blue':'#77b5fe','royal blue':'#4169e1','teal':'#008080',
+    'green':'#2e7d32','olive':'#556b2f','khaki':'#c3b091','beige':'#d9c8a9','brown':'#6b4f2a','tan':'#d2b48c',
+    'yellow':'#ffd400','mustard':'#e1ad01','orange':'#ff7a00','red':'#d0021b','maroon':'#800000',
+    'burgundy':'#800020','pink':'#ff7ca8','purple':'#6f42c1',
+    'grey':'#9e9e9e','gray':'#9e9e9e','light grey':'#cfcfcf','dark grey':'#5a5a5a','charcoal':'#3a3a3a'
+  };
+
+  function swatchHexFromName(name) {
+    if (!name) return null;
+    const key = String(name).trim().toLowerCase();
+    return COLOR_MAP[key] || null;
+  }
+
+  // Save or update PDP to localStorage (unchanged)
+  function setRecentlyViewedPdp() {
+    const pdpData = window.recentPdpData;
+    if (!pdpData || !pdpData.productUrl) {
+      console.warn('No recentPdpData present on this page.');
+      return;
+    }
+    console.log("🔹 Current PDP Data:", pdpData);
+
+    let oldData = JSON.parse(localStorage.getItem('recently_viewed')) || [];
+
+    // Remove same product to re-add updated version
+    oldData = oldData.filter(item => item.productUrl !== pdpData.productUrl);
+
+    // normalize main image
+    pdpData.productImg = normalizeImageUrl(pdpData.productImg);
+
+    // normalize each variant's featured image if present
+    if (Array.isArray(pdpData.productVariants)) {
+      pdpData.productVariants = pdpData.productVariants.map(v => {
+        if (v && v.featured_image && v.featured_image.src) {
+          v.featured_image.src = normalizeImageUrl(v.featured_image.src);
+        }
+        return v;
+      });
+    }
+
+    oldData.push(pdpData);
+    while (oldData.length > NUMBER_OF_PRODUCTS) oldData.shift();
+
+    localStorage.setItem('recently_viewed', JSON.stringify(oldData));
+    console.log('recently_viewed saved:', oldData);
+  }
+
+  // Detect which option is color vs size dynamically
+function detectOptionIndexes(variants) {
+  if (!variants.length) return { colorIdx: null, sizeIdx: null };
+
+  const opts = variants[0];
+  const productOptions = {{ product.options | json }}; // e.g. ["Color","Size"]
+
+  return {
+    colorIdx: productOptions.findIndex(o => /color/i.test(o)) + 1, // 1-based
+    sizeIdx: productOptions.findIndex(o => /size/i.test(o)) + 1
+  };
+}
+
+  // Render Recently Viewed
+  function getRecentPdp() {
+    const pdpData = JSON.parse(localStorage.getItem('recently_viewed')) || [];
+    console.log("local data: ", pdpData);
+    if (!pdpData.length) {
+      document.querySelectorAll('.js-recentPdpBlock').forEach(el => el.innerHTML = '');
+      return;
+    }
+
+    const recentViewHtml = pdpData.map(item => {
+      const img = normalizeImageUrl(item.productImg);
+      const compareNum = priceToNumber(item.productComparePrice);
+      const priceNum = priceToNumber(item.productPrice);
+      const showCompare = (compareNum !== null && priceNum !== null && compareNum > priceNum);
+
+      // discount badge
+      let discountHtml = '';
+      if (showCompare) {
+        const discountPercent = Math.round(((compareNum - priceNum) / compareNum) * 100);
+        discountHtml = `
+          <span class="price__badge-sale cstm-bdg color-${window.saleBadgeColor || 'accent'}">
+            -${discountPercent}%
+          </span>
+        `;
+      }
+      const compareHtml = showCompare ? `<span class="compare-price">${item.productComparePrice}</span>` : '';
+
+      // Guard: variants may be missing on older saved items
+// Inside getRecentPdp
+const variants = Array.isArray(item.productVariants) ? item.productVariants : [];
+const { colorIdx, sizeIdx } = detectOptionIndexes(variants);
+
+// Build color swatches
+const colors = colorIdx ? Array.from(new Set(variants.map(v => v[`option${colorIdx}`]).filter(Boolean))) : [];
+const sizes  = sizeIdx ? Array.from(new Set(variants.map(v => v[`option${sizeIdx}`]).filter(Boolean))) : [];
+
+
+      // Build color swatches
+      const colorSwatches = colors.length > 0 ? `
+        <div class="custom_color_swatches recent">
+          ${colors.map(color => {
+            const variant = variants.find(v => v && v[`option${colorIdx}`] === color);
+            if (!variant) return '';
+            const vImg = (variant.featured_image && variant.featured_image.src) ? variant.featured_image.src : img;
+            const hex = swatchHexFromName(color);
+            // If we know the hex, use solid color; else fallback to image thumbnail
+            const style = hex
+              ? `background-color:${hex};`
+              : `background-image:url('${vImg}'); background-size:cover; background-position:center;`;
+            return `
+              <a class="inline-block w-8 h-8 mx-1 rounded-full" 
+                 style="${style} border:1px solid #e5e5e5;"
+                 href="${item.productUrl}?variant=${variant.id}"
+                 data-image="${vImg}"
+                 data-variant-id="${variant.id}"
+                 aria-label="${String(color)}">
+                  <span class="sr-only"
+                      ><span class="pc_color" style="background-color:{{ currentvariant.hex }}"></span
+                    ></span>
+              </a>
+            `;
+          }).join('')}
+        </div>
+      ` : '';
+
+      console.log("Variants for", item.productTitle, variants);
+console.log("Colors detected:", colors);
+console.log("Sizes detected:", sizes);
+
+
+      // Build size swatches (only available variants)
+      const sizeSwatches = sizes.length > 0 ? `
+        <div class="custom_size_variants recent">
+          ${sizes.map(size => {
+            const variant = variants.find(v => v && v[`option${sizeIdx}`] === size && v.available);
+            if (!variant) return '';
+            const vImg = (variant.featured_image && variant.featured_image.src) ? variant.featured_image.src : img;
+            return `
+              <a class="inline-block w-8 h-8 mx-1 rounded-full"
+                 href="${item.productUrl}?variant=${variant.id}"
+                 data-image="${vImg}"
+                 data-variant-id="${variant.id}"
+                 aria-label="${String(size)}">
+                <span class="sr-only">${String(size)}</span>
+              </a>
+            `;
+          }).join('')}
+        </div>
+      ` : '';
+
+      return `
+        <section id="Recent" class="swiper-slide">
+          <div class="c-product">
+            <div class="c-product__img">
+              ${item.productAvailable ? `` : `<span class="sold-out-recent-viewed">Sold Out</span>`}
+              <a href="${item.productUrl}"><img src="${img}" alt="${(item.productTitle||'')}" /></a>
+            </div>
+            <div class="title_price">
+              <h3 class="c-product__title">
+                <a class="c-product__url" href="${item.productUrl}">
+                  ${item.productTitle}
+                </a>
+              </h3>
+              <p class="c-productPrice">
+                ${compareHtml}
+                ${item.productPrice}
+              </p>
+              ${discountHtml}
+            </div>
+
+            ${colorSwatches}
+            ${sizeSwatches}
+
+            <div class="r_atc">
+              <a href="${item.productUrl}">Add to basket 
+                <img width="14" height="16" src="https://celio-in.myshopify.com/cdn/shop/files/bag.png?v=1728990541" alt="bag" />
+              </a>
+            </div>
+          </div>
+        </section>
+      `;
+    }).join('');
+
+    document.querySelectorAll('.js-recentPdpBlock').forEach(el => {
+      el.innerHTML = recentViewHtml;
+    });
+
+    // Slick init stays as-is...
+    try {
+      if (typeof jQuery !== 'undefined' && $('.carousel').length) {
+        if ($('.carousel').hasClass('slick-initialized')) {
+          $('.carousel').slick('unslick');
+        }
+        $('.carousel').slick({
+          slidesToShow: 4,
+          dots: false,
+          responsive: [
+            { breakpoint: 1024, settings: { slidesToShow: 3, slidesToScroll: 3 }},
+            { breakpoint: 768, settings: { slidesToShow: 2, slidesToScroll: 2 }},
+            { breakpoint: 550, settings: { slidesToShow: 1, slidesToScroll: 1 }}
+          ]
+        });
+      }
+    } catch (err) {
+      console.warn('Carousel init failed or slick not present', err);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", function() {
+    setRecentlyViewedPdp();
+    getRecentPdp();
+  });
+</script>
+
